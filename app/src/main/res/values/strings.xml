@@ -1,3 +1,28 @@
 <resources>
     <string name="app_name">Luna Launcher</string>
+
+    <!-- Main screen -->
+    <string name="main_title">📱 Kids Phone</string>
+    <string name="main_subtitle">Only WhatsApp is available\nAsk parents to unlock other apps</string>
+    <string name="whatsapp_button">💬 Open WhatsApp</string>
+    <string name="unlock_button">🔓 Parent Unlock</string>
+    <string name="unlock_info">Parents: Enter your PIN to temporarily unlock</string>
+
+    <!-- Unlock dialog -->
+    <string name="dialog_title">Parent PIN</string>
+    <string name="dialog_unlock_duration">Unlock for %d minutes</string>
+    <string name="dialog_unlock">Unlock</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="wrong_pin">Wrong PIN</string>
+
+    <!-- Notification -->
+    <string name="channel_name">Kiosk Unlock</string>
+    <string name="channel_description">Shows when kiosk mode is temporarily unlocked</string>
+    <string name="notification_title">Kiosk Unlocked</string>
+    <string name="notification_text">Tap to lock immediately • Auto-lock in %dmin</string>
+    <string name="notification_action_lock">Lock Now</string>
+
+    <!-- Toast messages -->
+    <string name="toast_unlocked">Phone unlocked for %d minutes</string>
+    <string name="toast_whatsapp_not_installed">WhatsApp not installed</string>
 </resources>

@@ -1,7 +1,7 @@
 package com.example.lunalauncher
 
+import android.Manifest
 import android.app.AlertDialog
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,13 +16,17 @@ import android.os.Looper
 import android.text.InputType
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -32,6 +36,11 @@ class MainActivity : AppCompatActivity() {
         private const val UNLOCK_DURATION_MINUTES = 15
         private const val NOTIFICATION_ID = 1
         private const val CHANNEL_ID = "kiosk_unlock"
+        private const val PREFS_NAME = "kiosk"
+        private const val PREF_UNLOCKED = "unlocked"
+        private const val PREF_UNLOCK_TIME = "unlock_time"
+        private const val INTENT_ACTION_RELOCK = "relock_now"
+        private const val REQUEST_NOTIFICATION_PERMISSION = 1001
     }
 
     private var isUnlocked = false
@@ -42,8 +51,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         // Check if we're in unlock mode
-        val prefs = getSharedPreferences("kiosk", Context.MODE_PRIVATE)
-        isUnlocked = prefs.getBoolean("unlocked", false)
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        isUnlocked = prefs.getBoolean(PREF_UNLOCKED, false)
 
         if (isUnlocked) {
             // Show unlock status and go to normal launcher
@@ -56,6 +65,24 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         hideSystemUI()
         setupButtons()
+        requestNotificationPermissionIfNeeded()
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        // Request notification permission for Android 13+ (API 33+)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                ActivityCompat.requestPermissions(
+                    this,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    REQUEST_NOTIFICATION_PERMISSION
+                )
+            }
+        }
     }
 
     private fun setupButtons() {
@@ -80,7 +107,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         val timeInfo = TextView(this).apply {
-            text = "Unlock for $UNLOCK_DURATION_MINUTES minutes"
+            text = getString(R.string.dialog_unlock_duration, UNLOCK_DURATION_MINUTES)
             textSize = 12f
             gravity = Gravity.CENTER
         }
@@ -90,15 +117,19 @@ class MainActivity : AppCompatActivity() {
 
         builder.apply {
             setView(layout)
-            setTitle("Parent PIN")
-            setPositiveButton("Unlock") { _, _ ->
+            setTitle(R.string.dialog_title)
+            setPositiveButton(R.string.dialog_unlock) { _, _ ->
                 if (PARENT_PIN == input.text.toString()) {
                     startTemporaryUnlock()
                 } else {
-                    Toast.makeText(this@MainActivity, "Wrong PIN", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(
+                        this@MainActivity,
+                        R.string.wrong_pin,
+                        Toast.LENGTH_SHORT
+                    ).show()
                 }
             }
-            setNegativeButton("Cancel") { dialog, _ ->
+            setNegativeButton(R.string.dialog_cancel) { dialog, _ ->
                 dialog.cancel()
             }
             show()
@@ -107,10 +138,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startTemporaryUnlock() {
         // Set unlock status
-        getSharedPreferences("kiosk", Context.MODE_PRIVATE)
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putBoolean("unlocked", true)
-            .putLong("unlock_time", System.currentTimeMillis())
+            .putBoolean(PREF_UNLOCKED, true)
+            .putLong(PREF_UNLOCK_TIME, System.currentTimeMillis())
             .apply()
 
         // Show persistent notification
@@ -130,17 +161,17 @@ class MainActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Kiosk Unlock",
+                getString(R.string.channel_name),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows when kiosk mode is temporarily unlocked"
+                description = getString(R.string.channel_description)
             }
             notificationManager.createNotificationChannel(channel)
         }
 
         // Create lock-now intent
         val lockIntent = Intent(this, MainActivity::class.java).apply {
-            putExtra("action", "relock_now")
+            putExtra("action", INTENT_ACTION_RELOCK)
         }
         val lockPendingIntent = PendingIntent.getActivity(
             this, 0, lockIntent,
@@ -150,13 +181,13 @@ class MainActivity : AppCompatActivity() {
         // Build notification
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_power_off)
-            .setContentTitle("Kiosk Unlocked")
-            .setContentText("Tap to lock immediately • Auto-lock in ${UNLOCK_DURATION_MINUTES}min")
+            .setContentTitle(getString(R.string.notification_title))
+            .setContentText(getString(R.string.notification_text, UNLOCK_DURATION_MINUTES))
             .setOngoing(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .addAction(
                 android.R.drawable.ic_lock_power_off,
-                "Lock Now",
+                getString(R.string.notification_action_lock),
                 lockPendingIntent
             )
             .build()
@@ -166,24 +197,28 @@ class MainActivity : AppCompatActivity() {
 
     private fun scheduleAutoRelock() {
         relockRunnable = Runnable {
-            // Clear unlock status
-            getSharedPreferences("kiosk", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("unlocked", false)
-                .apply()
-
-            // Clear notification
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.cancel(NOTIFICATION_ID)
-
-            // Return to kiosk mode
-            val intent = Intent(this@MainActivity, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-            }
-            startActivity(intent)
+            relockDevice()
         }
 
         handler.postDelayed(relockRunnable!!, (UNLOCK_DURATION_MINUTES * 60 * 1000).toLong())
+    }
+
+    private fun relockDevice() {
+        // Clear unlock status
+        getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREF_UNLOCKED, false)
+            .apply()
+
+        // Clear notification
+        val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.cancel(NOTIFICATION_ID)
+
+        // Return to kiosk mode
+        val intent = Intent(this@MainActivity, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+        }
+        startActivity(intent)
     }
 
     private fun launchNormalHome() {
@@ -216,14 +251,14 @@ class MainActivity : AppCompatActivity() {
         if (intent != null) {
             startActivity(intent)
         } else {
-            Toast.makeText(this, "WhatsApp not installed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.toast_whatsapp_not_installed, Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun showUnlockStatus() {
         Toast.makeText(
             this,
-            "Phone unlocked for $UNLOCK_DURATION_MINUTES minutes",
+            getString(R.string.toast_unlocked, UNLOCK_DURATION_MINUTES),
             Toast.LENGTH_LONG
         ).show()
     }
@@ -232,34 +267,35 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
 
         // Handle immediate relock request
-        if ("relock_now" == intent?.getStringExtra("action")) {
+        if (intent?.getStringExtra("action") == INTENT_ACTION_RELOCK) {
             // Cancel auto-relock timer
             relockRunnable?.let { handler.removeCallbacks(it) }
 
-            // Clear unlock status
-            getSharedPreferences("kiosk", Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean("unlocked", false)
-                .apply()
-
-            // Clear notification
-            val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            notificationManager.cancel(NOTIFICATION_ID)
-
-            // Restart in kiosk mode
-            recreate()
+            // Relock the device
+            relockDevice()
         }
     }
 
     private fun hideSystemUI() {
-        window.decorView.systemUiVisibility = (
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        or View.SYSTEM_UI_FLAG_FULLSCREEN
-                )
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Use modern WindowInsetsController for API 30+
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let { controller ->
+                controller.hide(WindowInsets.Type.systemBars())
+                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            // Use deprecated method for older devices
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            or View.SYSTEM_UI_FLAG_FULLSCREEN
+                    )
+        }
     }
 
     @Deprecated("Deprecated in Java")
@@ -273,5 +309,11 @@ class MainActivity : AppCompatActivity() {
         if (!isUnlocked) {
             hideSystemUI()
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Clean up handler callbacks to prevent memory leaks
+        relockRunnable?.let { handler.removeCallbacks(it) }
     }
 }
